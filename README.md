@@ -16,17 +16,21 @@ It is designed to solve two separate problems:
 
 ## Current target
 
-- Upstream release: `rust-v0.162.1`
-- CLI version: `codex-cli 0.162.1`
+- Upstream release: `rust-v0.179.0`
+- CLI version: `codex-cli 0.179.0`
 - Architecture: `loongarch64-unknown-linux-musl`
-- V8 crate: `150.4.0`
+- V8 crate: `152.2.0`
 - Code model: `medium` (`-C code-model=medium`)
 - Final binary linker strategy: local `clang + lld`, static musl
 
 The Codex entrypoint does not directly link V8, but the canonical package must
-also ship `codex-code-mode-host`, whose runtime depends on `rusty_v8 150.4.0`.
+also ship `codex-code-mode-host`, whose runtime depends on `rusty_v8 152.2.0`.
 The build and release checks treat the entrypoint and host as one group, so an
 ordinary CLI smoke test cannot hide a missing Code Mode companion.
+
+Codex 0.179.0 also ships a standalone executor in `bin/codex-exec-server`.
+Package verification needs Python 3 with `grpcio` and `protobuf`, plus the
+same `protoc` used for the build.
 
 ## Repository layout
 
@@ -78,6 +82,10 @@ curl -fsSL https://raw.githubusercontent.com/LaurenIsACoder/codex-loongarch64-bu
 
 ## Previous releases
 
+### v0.162.1
+
+See [release notes](release/RELEASE_NOTES_v0.162.1-loongarch64-musl.1.md).
+
 ### v0.153.2
 
 See [release/RELEASE_NOTES_v0.153.2-loongarch64-musl.1.md](release/RELEASE_NOTES_v0.153.2-loongarch64-musl.1.md).
@@ -108,7 +116,7 @@ See [release/RELEASE_NOTES_v0.135.0-loongarch64.1.md](release/RELEASE_NOTES_v0.1
 
 ## Intended release assets
 
-Expected assets for `0.162.1`:
+Expected assets for `0.179.0`:
 
 - `codex-loongarch64-unknown-linux-musl`
 - `codex-loongarch64-unknown-linux-musl.tar.gz`
@@ -123,7 +131,7 @@ Expected assets for `0.162.1`:
 The direct binary asset follows the naming style of official Codex releases.
 The package archive follows the canonical Codex package directory layout with
 `bin/`, `codex-resources/`, `codex-path/`, and `codex-package.json`;
-`bin/` contains both `codex` and `codex-code-mode-host`.
+`bin/` contains `codex`, `codex-code-mode-host` and `codex-exec-server`.
 
 ## Why this repo exists
 
@@ -140,9 +148,9 @@ Those changes are documented and packaged here so future builds are repeatable.
 
 ## Current status
 
-The `0.162.1` static-musl Codex and Code Mode host have been built on native
+The `0.179.0` static-musl Codex and Code Mode host have been built on native
 LoongArch64. Packaging rejects dynamic executables, then extracts the archive
-and runs a Code Mode IPC and JavaScript smoke test. Bundled ripgrep is 15.2.0,
+and runs a Code Mode gRPC and JavaScript smoke test. Bundled ripgrep is 16.0.0,
 matching the upstream package manifest, with 16 KiB-page-compatible jemalloc.
 
 See [VERSION.txt](./VERSION.txt) for the build target metadata and

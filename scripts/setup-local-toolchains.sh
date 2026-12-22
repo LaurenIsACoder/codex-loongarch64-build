@@ -24,9 +24,9 @@ LIBCAP_SHA256=de4e7e064c9ba451d5234dd46e897d7c71c96a9ebf9a0c445bc04f4742d83632
 CHROMIUM_RUST_ARCHIVE_NAME=rust-toolchain-${CHROMIUM_RUST_REVISION}-${CHROMIUM_RUST_SUB_REVISION}-${CHROMIUM_RUST_LLVM_REVISION}.tar.xz
 CHROMIUM_RUST_ARCHIVE=$DOWNLOAD_ROOT/$CHROMIUM_RUST_ARCHIVE_NAME
 CHROMIUM_RUST_URL=https://storage.googleapis.com/chromium-browser-clang/Linux_x64/$CHROMIUM_RUST_ARCHIVE_NAME
-CHROMIUM_RUST_SHA256=832de79f8d90940f4aaef023f83a00c1e7210c023f4d57f606b7bf9831c889aa
+CHROMIUM_RUST_SHA256=1753392d6fe791a5ce743bfc70f45e151ee27bcccede516fb221b023f2c06a05
 CHROMIUM_RUST_SOURCE_ROOT=$TOOLCHAIN_ROOT/chromium-rust-source-${CHROMIUM_RUST_REVISION}-${CHROMIUM_RUST_SUB_REVISION}
-CHROMIUM_RUST_VERSION="rustc 1.96.0 ${CHROMIUM_RUST_REVISION} (${CHROMIUM_RUST_REVISION}-${CHROMIUM_RUST_SUB_REVISION}-${CHROMIUM_RUST_LLVM_REVISION} chromium)"
+CHROMIUM_RUST_VERSION="rustc 1.98.0 ${CHROMIUM_RUST_REVISION} (${CHROMIUM_RUST_REVISION}-${CHROMIUM_RUST_SUB_REVISION}-${CHROMIUM_RUST_LLVM_REVISION} chromium)"
 
 mkdir -p "$DEB_ROOT" "$AOSC_ROOT" "$MUSL_PACKAGE_ROOT" "$LOCAL_BIN" "$RUSTUP_HOME" "$CARGO_HOME"
 
@@ -41,18 +41,18 @@ download_deb() {
   fi
 }
 
-download_deb llvm-20=20.1.8-14
-download_deb llvm-runtime-20=20.1.8-14
+download_deb llvm-21=21.1.8-3
+download_deb llvm-runtime-21=21.1.8-3
 download_deb musl=1.2.6
 download_deb ninja=1.13.2
-download_deb nodejs-26=26.10.0
+download_deb nodejs-26=26.14.0
 download_deb ccache=4.14
-download_deb pkgconf=3.0.7
-download_deb gn=1:0+git20260521
+download_deb pkgconf=3.0.9
+download_deb gn=1:0+git20260521-1
 download_deb ada=3.4.2
 download_deb hdrhistogram-c=0.11.8
-download_deb git=2.56.0
-download_deb cmake=1:4.4.3
+download_deb git=2.56.1
+download_deb cmake=1:4.5.1-1
 download_deb jsoncpp=1.9.6-1
 download_deb rhash=1.4.4
 
@@ -76,19 +76,23 @@ fi
 
 for header_dir in linux asm asm-generic; do
   if [[ ! -e "$MUSL_SYSROOT/include/$header_dir" ]]; then
-    cp -aL "/usr/include/$header_dir" "$MUSL_SYSROOT/include/$header_dir"
+    header_src="/usr/include/$header_dir"
+    if [[ "$header_dir" == asm && ! -d "$header_src" ]]; then
+      header_src="/usr/include/$(gcc -print-multiarch)/asm"
+    fi
+    cp -aL "$header_src" "$MUSL_SYSROOT/include/$header_dir"
   fi
 done
 
 for pair in \
-  "clang:$AOSC_ROOT/usr/bin/clang-20" \
-  "clang++:$AOSC_ROOT/usr/bin/clang++-20" \
-  "ld.lld:$AOSC_ROOT/usr/bin/ld.lld-20" \
-  "lld:$AOSC_ROOT/usr/bin/lld-20" \
-  "llvm-ar:$AOSC_ROOT/usr/bin/llvm-ar-20" \
-  "llvm-nm:$AOSC_ROOT/usr/bin/llvm-nm-20" \
-  "llvm-ranlib:$AOSC_ROOT/usr/bin/llvm-ranlib-20" \
-  "llvm-strip:$AOSC_ROOT/usr/bin/llvm-strip-20" \
+  "clang:$AOSC_ROOT/usr/bin/clang-21" \
+  "clang++:$AOSC_ROOT/usr/bin/clang++-21" \
+  "ld.lld:$AOSC_ROOT/usr/bin/ld.lld-21" \
+  "lld:$AOSC_ROOT/usr/bin/lld-21" \
+  "llvm-ar:$AOSC_ROOT/usr/bin/llvm-ar-21" \
+  "llvm-nm:$AOSC_ROOT/usr/bin/llvm-nm-21" \
+  "llvm-ranlib:$AOSC_ROOT/usr/bin/llvm-ranlib-21" \
+  "llvm-strip:$AOSC_ROOT/usr/bin/llvm-strip-21" \
   "ninja:$AOSC_ROOT/usr/bin/ninja" \
   "gn:$AOSC_ROOT/usr/bin/gn" \
   "node:$AOSC_ROOT/usr/lib/node-26/bin/node" \
@@ -103,12 +107,15 @@ for pair in \
   ln -sfn "$target" "$LOCAL_BIN/$name"
 done
 
-export LD_LIBRARY_PATH="$AOSC_ROOT/usr/lib:$AOSC_ROOT/usr/lib/llvm-20/lib:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$AOSC_ROOT/usr/lib:$AOSC_ROOT/usr/lib/llvm-21/lib:${LD_LIBRARY_PATH:-}"
 
 # AOSC installs the module tree without a version suffix. Relocated CMake
 # searches next to its executable using its upstream versioned directory.
-if [[ ! -e "$AOSC_ROOT/usr/share/cmake-4.4" ]]; then
-  ln -s cmake "$AOSC_ROOT/usr/share/cmake-4.4"
+cmake_debs=("$DEB_ROOT"/cmake_*.deb)
+cmake_version=$(dpkg-deb -f "${cmake_debs[0]}" Version)
+cmake_series=$(cut -d. -f1,2 <<<"${cmake_version#*:}")
+if [[ ! -e "$AOSC_ROOT/usr/share/cmake-$cmake_series" ]]; then
+  ln -s cmake "$AOSC_ROOT/usr/share/cmake-$cmake_series"
 fi
 
 if [[ ! -f "$LIBCAP_PREFIX/lib/libcap.a" ]]; then
@@ -122,7 +129,7 @@ if [[ ! -f "$LIBCAP_PREFIX/lib/libcap.a" ]]; then
   GCC_RUNTIME_DIR=${GCC_RUNTIME_DIR:-$(dirname "$(gcc -print-libgcc-file-name)")}
   export LOCAL_BIN MUSL_SYSROOT GCC_RUNTIME_DIR TARGET_TRIPLE
   make -C "$LIBCAP_ROOT/src/libcap-$LIBCAP_VERSION/libcap" clean
-  make -C "$LIBCAP_ROOT/src/libcap-$LIBCAP_VERSION/libcap" -j"$(nproc)" \
+  make -C "$LIBCAP_ROOT/src/libcap-$LIBCAP_VERSION/libcap" -j"$(nproc)" libcap.a \
     CC="$REPO_ROOT/scripts/loongarch64-musl-clang.sh" \
     BUILD_CC=gcc AR="$LOCAL_BIN/llvm-ar" RANLIB="$LOCAL_BIN/llvm-ranlib"
   cp "$LIBCAP_ROOT/src/libcap-$LIBCAP_VERSION/libcap/libcap.a" "$LIBCAP_PREFIX/lib/libcap.a"
@@ -144,8 +151,8 @@ fi
 
 export RUSTUP_HOME CARGO_HOME RUSTUP_DIST_SERVER RUSTUP_UPDATE_ROOT
 export PATH="$CARGO_HOME/bin:$LOCAL_BIN:$PATH"
-export LD_LIBRARY_PATH="$AOSC_ROOT/usr/lib:$AOSC_ROOT/usr/lib/llvm-20/lib:${LD_LIBRARY_PATH:-}"
-cp "$REPO_ROOT/scripts/cargo-config.toml" "$CARGO_HOME/config.toml"
+export LD_LIBRARY_PATH="$AOSC_ROOT/usr/lib:$AOSC_ROOT/usr/lib/llvm-21/lib:${LD_LIBRARY_PATH:-}"
+cp "${CARGO_CONFIG_FILE:-$REPO_ROOT/scripts/cargo-config.toml}" "$CARGO_HOME/config.toml"
 
 if [[ ! -x "$CARGO_HOME/bin/rustup" ]]; then
   "$RUSTUP_INIT" -y --no-modify-path --profile minimal --default-toolchain none
@@ -156,11 +163,11 @@ rustup toolchain install "$STABLE_TOOLCHAIN" --profile minimal \
   --component rust-src --no-self-update
 rustup target add --toolchain "$STABLE_TOOLCHAIN" "$TARGET_TRIPLE"
 
-# V8 150.4.0's generated GN rules are tied to Chromium's vendored Rust 1.96
+# V8 152.2.0's generated GN rules are tied to Chromium's vendored Rust 1.98
 # stdlib source snapshot. Chromium publishes no native LoongArch compiler, so
 # combine the exact, architecture-independent source snapshot from its Linux
-# archive with the native upstream Rust 1.96 compiler. Everything remains below
-# this repository; the x86_64 binaries in the archive are never executed.
+# archive with the 2026-06-17 native nightly that supports its const impl syntax.
+# The x86_64 binaries in the archive are never executed.
 rustup toolchain install "$V8_RUST_TOOLCHAIN" --profile minimal \
   --component rustfmt --no-self-update
 if [[ ! -f "$CHROMIUM_RUST_ARCHIVE" ]]; then
@@ -179,7 +186,7 @@ fi
   echo "unexpected Chromium Rust source version in $CHROMIUM_RUST_SOURCE_ROOT/VERSION" >&2
   exit 1
 }
-[[ -f "$CHROMIUM_RUST_SOURCE_ROOT/lib/rustlib/src/rust/library/vendor/libc-0.2.183/build.rs" ]] || {
+[[ -f "$CHROMIUM_RUST_SOURCE_ROOT/lib/rustlib/src/rust/library/vendor/libc-0.2.185/build.rs" ]] || {
   echo "Chromium Rust source snapshot is incomplete: $CHROMIUM_RUST_SOURCE_ROOT" >&2
   exit 1
 }
@@ -222,7 +229,7 @@ link_component \
 bindgen_bin="$RUSTY_V8_BINDGEN_ROOT/bin/bindgen"
 if [[ ! -x "$bindgen_bin" ]] || \
     ! "$bindgen_bin" --version | grep -q " $BINDGEN_CLI_VERSION$"; then
-  LIBCLANG_PATH="$AOSC_ROOT/usr/lib/llvm-20/lib" \
+  LIBCLANG_PATH="$AOSC_ROOT/usr/lib/llvm-21/lib" \
     cargo "+$STABLE_TOOLCHAIN" install bindgen-cli \
       --version "$BINDGEN_CLI_VERSION" \
       --locked \
@@ -231,7 +238,7 @@ fi
 mkdir -p "$RUSTY_V8_BINDGEN_ROOT/bin" "$RUSTY_V8_BINDGEN_ROOT/lib"
 ln -sfn "$(rustup which --toolchain "$V8_RUST_TOOLCHAIN" rustfmt)" \
   "$RUSTY_V8_BINDGEN_ROOT/bin/rustfmt"
-ln -sfn "$AOSC_ROOT/usr/lib/llvm-20/lib/libclang.so" \
+ln -sfn "$AOSC_ROOT/usr/lib/llvm-21/lib/libclang.so" \
   "$RUSTY_V8_BINDGEN_ROOT/lib/libclang.so"
 
 log "Local toolchains ready under $TOOLCHAIN_ROOT"

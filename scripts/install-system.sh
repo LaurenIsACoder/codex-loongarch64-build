@@ -217,6 +217,9 @@ verify_release_tree() {
   [[ -f "$release_dir/codex-package.json" ]] || fail "installed release has no codex-package.json; retry with --force"
   "$release_dir/bin/codex" --version >/dev/null
   "$release_dir/bin/codex-code-mode-host" --help >/dev/null
+  if grep -q '"execServer"' "$release_dir/codex-package.json"; then
+    "$release_dir/bin/codex-exec-server" --version >/dev/null
+  fi
 }
 
 cleanup() {

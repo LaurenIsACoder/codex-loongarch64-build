@@ -1,9 +1,9 @@
-Runtime dependency check for codex-cli 0.162.1
+Runtime dependency check for codex-cli 0.179.0
 Target: loongarch64-unknown-linux-musl
 
 ldd output:
 	not a dynamic executable
 
-Codex, codex-code-mode-host, bubblewrap, and ripgrep are static LoongArch64
+Codex, codex-code-mode-host, codex-exec-server, bubblewrap, and ripgrep are static LoongArch64
 ELF executables. Package verification checks that each has no ELF interpreter
 and no dynamic NEEDED entry.

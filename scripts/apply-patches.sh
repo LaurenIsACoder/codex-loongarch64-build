@@ -41,6 +41,9 @@ elif [[ "$CODEX_VERSION" == "0.147.0" ]]; then
 elif [[ "$CODEX_VERSION" == "0.153.2" ]]; then
   CODEX_PATCH="$PATCH_CODEX_0153"
   RUSTY_V8_PATCH="$PATCH_RUSTY_V8_0150"
+elif [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+  CODEX_PATCH="$REPO_ROOT/patches/openai-codex/0.179.0/0001-loongarch64-musl.patch"
+  RUSTY_V8_PATCH="$REPO_ROOT/patches/rusty_v8/152.2.0/0001-loongarch64-musl.patch"
 elif [[ "$CODEX_VERSION" == "0.162.1" ]]; then
   CODEX_PATCH="$PATCH_CODEX_0162"
   RUSTY_V8_PATCH="$PATCH_RUSTY_V8_0150"
@@ -72,20 +75,14 @@ apply_patch_once \
 cargo_toml="$CODEX_SRC_DIR/codex-rs/Cargo.toml"
 if ! grep -q '^seccompiler = { path = ' "$cargo_toml"; then
   log "Injecting local crate overrides into codex-rs/Cargo.toml"
-  if [[ "$CODEX_VERSION" != "0.135.0" ]]; then
-    # 0.140.0+ upstream already has crossterm, ratatui, tokio-tungstenite, tungstenite
-    # Only need to add seccompiler and v8 local paths
-    perl -0pi -e 's/\nv8 = \{ path.*\n//s' "$cargo_toml" 2>/dev/null || true
-    SECCOMPILER_SRC_DIR="$SECCOMPILER_SRC_DIR" RUSTY_V8_DIR="$RUSTY_V8_DIR" perl -0pi -e '
-      my $insert = "[patch.crates-io]\nseccompiler = { path = \"$ENV{SECCOMPILER_SRC_DIR}\" }\nv8 = { path = \"$ENV{RUSTY_V8_DIR}\" }\n";
-      s/\[patch\.crates-io\]\n/$insert/ unless /seccompiler = \{ path = /;
-    ' "$cargo_toml"
-  else
-    SECCOMPILER_SRC_DIR="$SECCOMPILER_SRC_DIR" RUSTY_V8_DIR="$RUSTY_V8_DIR" perl -0pi -e '
-      my $insert = "[patch.crates-io]\nseccompiler = { path = \"$ENV{SECCOMPILER_SRC_DIR}\" }\nv8 = { path = \"$ENV{RUSTY_V8_DIR}\" }\n";
-      s/\[patch\.crates-io\]\n/$insert/ unless /seccompiler = \{ path = /;
-    ' "$cargo_toml"
+  if [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+    # The upstream workspace already patches v8 to a pinned OpenAI fork.
+    sed -i '/^v8 = { git = "https:\/\/github.com\/openai-oss-forks\/rusty_v8.git"/d' "$cargo_toml"
   fi
+  SECCOMPILER_SRC_DIR="$SECCOMPILER_SRC_DIR" RUSTY_V8_DIR="$RUSTY_V8_DIR" perl -0pi -e '
+    my $insert = "[patch.crates-io]\nseccompiler = { path = \"$ENV{SECCOMPILER_SRC_DIR}\" }\nv8 = { path = \"$ENV{RUSTY_V8_DIR}\" }\n";
+    s/\[patch\.crates-io\]\n/$insert/ unless /seccompiler = \{ path = /;
+  ' "$cargo_toml"
 fi
 
 if [[ "$TARGET_TRIPLE" == *-musl ]]; then
@@ -119,7 +116,14 @@ if ! grep -Fq "path = \"$TUNGSTENITE_SRC_DIR\"" "$tokio_tungstenite_toml"; then
   ' "$tokio_tungstenite_toml"
 fi
 
-if [[ "$CODEX_VERSION" == "0.162.1" ]]; then
+if [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+  MXC_SRC_DIR="$MXC_SRC_DIR" SQLX_SRC_DIR="$SQLX_SRC_DIR" perl -0pi -e '
+    s{mxc-sdk = \{ git = "[^"]+", rev = "[^"]+" \}}{mxc-sdk = { path = "$ENV{MXC_SRC_DIR}/src/mxc-sdk" }}g;
+    s{(sqlx-core|sqlx-sqlite) = \{ git = "[^"]+", rev = "[^"]+" \}}{$1 = { path = "$ENV{SQLX_SRC_DIR}/$1" }}g;
+  ' "$cargo_toml"
+fi
+
+if [[ "$CODEX_VERSION" == "0.162.1" || "$CODEX_VERSION" == "0.179.0" ]]; then
   MXC_SRC_DIR="$MXC_SRC_DIR" RMCP_SRC_DIR="$RMCP_SRC_DIR" perl -0pi -e '
     s{learning_mode_windows = \{ git = "[^"]+", rev = "[^"]+" \}}{learning_mode_windows = { path = "$ENV{MXC_SRC_DIR}/src/backends/learning_mode/windows" }}g;
     s{wxc_common = \{ git = "[^"]+", rev = "[^"]+" \}}{wxc_common = { path = "$ENV{MXC_SRC_DIR}/src/core/wxc_common" }}g;

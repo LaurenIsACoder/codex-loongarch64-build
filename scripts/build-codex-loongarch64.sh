@@ -11,7 +11,7 @@ RUSTUP_HOME=${RUSTUP_HOME:-$TOOLCHAIN_ROOT/rustup}
 CARGO_HOME_DIR=${CARGO_HOME_DIR:-$TOOLCHAIN_ROOT/cargo}
 export RUSTUP_HOME
 export PATH="$CARGO_HOME_DIR/bin:$LOCAL_BIN:$PATH"
-export LD_LIBRARY_PATH="$AOSC_ROOT/usr/lib:$AOSC_ROOT/usr/lib/llvm-20/lib:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$AOSC_ROOT/usr/lib:$AOSC_ROOT/usr/lib/llvm-21/lib:${LD_LIBRARY_PATH:-}"
 if [[ -d "$AOSC_ROOT/usr/libexec/git-core" ]]; then
   export GIT_EXEC_PATH="$AOSC_ROOT/usr/libexec/git-core"
 fi
@@ -153,17 +153,24 @@ export CODEX_BWRAP_SHA256
 CODEX_BWRAP_SHA256=$(sha256sum "$bwrap_binary" | awk '{print $1}')
 log "Bundled bwrap sha256: $CODEX_BWRAP_SHA256"
 
-# Build the entrypoint and its required Code Mode host in one Cargo invocation,
+# Build the entrypoint and its companion programs in one Cargo invocation,
 # matching upstream's package builder. The grouped graph also enables the
 # vendored OpenSSL feature needed by fully static musl builds.
-# Chromium's V8 build graph deliberately uses unstable rustc flags even with
-# its stable-versioned toolchain. The official bundled compiler enables these;
-# our local LoongArch compiler needs the equivalent scoped bootstrap switch.
+# Chromium's build graph uses unstable rustc flags for the bundled stdlib.
 export RUSTC_BOOTSTRAP=1
-log "Building Codex CLI and codex-code-mode-host as one release group..."
+extra_bins=()
+if [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+  extra_bins=(-p codex-exec-server-cli --bin codex-exec-server)
+fi
+log "Building Codex CLI and companion binaries..."
 cargo build --release --target "$TARGET_TRIPLE" \
   -p codex-cli --bin codex \
-  -p codex-code-mode-host --bin codex-code-mode-host
+  -p codex-code-mode-host --bin codex-code-mode-host \
+  "${extra_bins[@]}"
+
+if (( ${#extra_bins[@]} )); then
+  "$CARGO_TARGET_DIR/$TARGET_TRIPLE/release/codex-exec-server" --version
+fi
 
 binary="$(codex_binary_path)"
 host_binary="$CARGO_TARGET_DIR/$TARGET_TRIPLE/release/codex-code-mode-host"

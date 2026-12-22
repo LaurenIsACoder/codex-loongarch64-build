@@ -1,0 +1,227 @@
+--- a/build/config/clang/BUILD.gn
++++ b/build/config/clang/BUILD.gn
+@@ -197,7 +197,8 @@
+         } else if (current_cpu == "arm64") {
+           _dir = "aarch64-unknown-linux-gnu"
+         } else if (current_cpu == "loong64") {
+-          _dir = "loongarch64-unknown-linux-gnu"
++          _dir = "linux"
++          _suffix = "-loongarch64"
+         } else if (current_cpu == "riscv64") {
+           _dir = "riscv64-unknown-linux-gnu"
+         } else if (current_cpu == "ppc64") {
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -590,7 +590,7 @@
+   if (is_clang) {
+     # Flags for diagnostics.
+     cflags += [ "-fcolor-diagnostics" ]
+-    if (!is_wasm) {
++    if (!is_wasm && current_cpu != "loong64") {
+       if (!is_win) {
+         cflags += [ "-fdiagnostics-show-inlining-chain" ]
+       } else {
+@@ -631,7 +631,7 @@
+     # The performance improvement does not seem worth the risk. See
+     # https://crbug.com/484082200 for background and https://crrev.com/c/7593035
+     # for discussion.
+-    if (!is_wasm) {
++    if (!is_wasm && current_cpu != "loong64") {
+       cflags += [ "-fno-lifetime-dse" ]
+     }
+ 
+--- a/build/config/rust.gni
++++ b/build/config/rust.gni
+@@ -422,7 +422,8 @@
+ # such as that the panic strategy (unwind, abort) must match how the stdlib is
+ # compiled, which is typically as unwind.
+ rust_prebuilt_stdlib =
+-    !use_chromium_rust_toolchain || toolchain_for_rust_host_build_tools
++    !use_musl &&
++    (!use_chromium_rust_toolchain || toolchain_for_rust_host_build_tools)
+ 
+ # `cpp_api_from_rust` (aka `cc_bindings_from_rs`) is available when building
+ # Chromium, but may be missing or can't be used in some other cases.
+@@ -441,7 +442,7 @@
+ ]
+ 
+ if (host_os == "win") {
+-  rustc_wrapper_inputs += [ "//third_party/rust-toolchain/bin/rustc.exe" ]
++  rustc_wrapper_inputs += [ "${rust_sysroot}/bin/rustc.exe" ]
+ } else {
+-  rustc_wrapper_inputs += [ "//third_party/rust-toolchain/bin/rustc" ]
+-}
++  rustc_wrapper_inputs += [ "${rust_sysroot}/bin/rustc" ]
++}
+--- a/build/config/sanitizers/sanitizers.gni
++++ b/build/config/sanitizers/sanitizers.gni
+@@ -532,7 +532,11 @@
+       _condition = invoker.condition
+     }
+ 
+-    if (_condition && !is_ubsan && is_clang) {
++    # The LoongArch LLVM 20 toolchain does not implement
++    # -fsanitize-ignore-for-ubsan-feature. Enabling these trap-only checks
++    # without that flag makes __has_feature(undefined_behavior_sanitizer)
++    # true and introduces an unavailable sanitizer runtime dependency.
++    if (_condition && !is_ubsan && is_clang && current_cpu != "loong64") {
+       cflags = [
+         "-fsanitize=${invoker.sanitizer}",
+         "-fsanitize-trap=${invoker.sanitizer}",
+--- a/build/rust/cargo_crate.gni
++++ b/build/rust/cargo_crate.gni
+@@ -469,9 +469,9 @@
+       ]
+ 
+       if (host_os == "win") {
+-        inputs += [ "//third_party/rust-toolchain/bin/rustc.exe" ]
++        inputs += [ "${rust_sysroot}/bin/rustc.exe" ]
+       } else {
+-        inputs += [ "//third_party/rust-toolchain/bin/rustc" ]
++        inputs += [ "${rust_sysroot}/bin/rustc" ]
+       }
+ 
+       build_script_target = ":${_build_script_name}($rust_macro_toolchain)"
+--- a/build/rust/gni_impl/run_bindgen.py
++++ b/build/rust/gni_impl/run_bindgen.py
+@@ -117,7 +117,9 @@
+       if sys.platform == 'darwin':
+         env["DYLD_LIBRARY_PATH"] = args.ld_library_path
+       else:
+-        env["LD_LIBRARY_PATH"] = args.ld_library_path
++        inherited = env.get("LD_LIBRARY_PATH")
++        env["LD_LIBRARY_PATH"] = os.pathsep.join(
++            filter(None, [args.ld_library_path, inherited]))
+     if args.libclang_path:
+       env["LIBCLANG_PATH"] = args.libclang_path
+     try:
+--- a/build/rust/known-target-triples.txt
++++ b/build/rust/known-target-triples.txt
+@@ -29,6 +29,7 @@
+ i686-pc-windows-msvc
+ i686-unknown-linux-gnu
+ loongarch64-unknown-linux-gnu
++loongarch64-unknown-linux-musl
+ riscv64-linux-android
+ riscv64gc-unknown-linux-gnu
+ thumbv7neon-linux-androideabi
+--- a/build/rust/std/BUILD.gn
++++ b/build/rust/std/BUILD.gn
+@@ -269,9 +269,9 @@
+       out_depfile = rebase_path(depfile, root_build_dir)
+ 
+       if (host_os == "win") {
+-        inputs = [ "//third_party/rust-toolchain/bin/rustc.exe" ]
++        inputs = [ "${rust_sysroot}/bin/rustc.exe" ]
+       } else {
+-        inputs = [ "//third_party/rust-toolchain/bin/rustc" ]
++        inputs = [ "${rust_sysroot}/bin/rustc" ]
+       }
+ 
+       # For the rustc sysroot we must include even the rlibs we don't pass to
+--- a/build/toolchain/linux/BUILD.gn
++++ b/build/toolchain/linux/BUILD.gn
+@@ -389,6 +389,14 @@
+   }
+ }
+ 
++clang_toolchain("clang_loong64_glibc") {
++  toolchain_args = {
++    current_cpu = "loong64"
++    current_os = "linux"
++    use_musl = false
++  }
++}
++
+ gcc_toolchain("loong64") {
+   toolprefix = "loongarch64-unknown-linux-gnu"
+ 
+--- a/build.rs
++++ b/build.rs
+@@ -540,9 +540,10 @@
+     // V8-as-a-library has no glib dependency; skip it so a musl target_sysroot
+     // doesn't send pkg-config looking for glib inside the sysroot.
+     gn_args.push("use_glib=false".to_string());
+-    // Build libstd + V8's internal Rust crates from source for the musl triple;
+-    // V8's vendored Rust toolchain only ships a glibc host std.
+-    gn_args.push("rust_prebuilt_stdlib=false".to_string());
++    // Chromium's allocator shim assumes glibc interfaces such as sys/cdefs.h
++    // and weak __libc_* symbols. Keep PartitionAlloc available internally but
++    // use musl's allocator for the embedded static library.
++    gn_args.push("use_allocator_shim=false".to_string());
+     // Some V8 sources have glibc-only code paths (e.g. execinfo-based
+     // backtraces in stack_trace_posix.cc) whose helpers are unused on musl,
+     // tripping -Werror,-Wunused-const-variable. Like the iOS/Android cross
+@@ -568,8 +569,16 @@
+         // no toolchain overrides needed. target_cpu and the amd64/arm64
+         // sysroots are set by the aarch64 cross-compilation block above.
+       }
++      "loongarch64" => {
++        // Native LoongArch64 build: host cpu == target cpu, so keep V8's
++        // executable build tools on a dedicated glibc toolchain while the
++        // default toolchain emits musl objects for the final static archive.
++        let glibc = "//build/toolchain/linux:clang_loong64_glibc";
++        gn_args.push(format!("host_toolchain=\"{glibc}\""));
++        gn_args.push(format!("v8_snapshot_toolchain=\"{glibc}\""));
++      }
+       other => panic!(
+-        "musl builds are only supported for x86_64 and aarch64 (got {other})"
++        "musl builds are only supported for x86_64, aarch64, and loongarch64 (got {other})"
+       ),
+     }
+ 
+@@ -2038,6 +2047,13 @@
+ fn ninja(gn_out_dir: &Path, maybe_env: Option<NinjaEnv>) -> Command {
+   let cmd_string = env::var("NINJA").unwrap_or_else(|_| "ninja".to_owned());
+   let mut cmd = Command::new(&cmd_string);
++  // Cargo's jobserver descriptors are not forwarded through the build-script
++  // process, so nested rustc actions see stale CARGO_MAKEFLAGS descriptors.
++  // Ninja already receives an explicit job count below; do not leak the
++  // unusable GNU make jobserver environment into its child processes.
++  cmd.env_remove("CARGO_MAKEFLAGS");
++  cmd.env_remove("MAKEFLAGS");
++  cmd.env_remove("MFLAGS");
+   cmd.arg("-C");
+   cmd.arg(gn_out_dir);
+   if !cmd_string.ends_with("autoninja")
+--- a/tools/rust_toolchain.py
++++ b/tools/rust_toolchain.py
+@@ -8,6 +8,38 @@
+ 
+ DIR = 'third_party/rust-toolchain'
+ SENTINEL = f'{DIR}/.rusty_v8_version'
++
++# Chromium does not publish its bundled Rust toolchain for every host CPU.
++# Native downstream builders can point rusty_v8 at a host Rust sysroot instead.
++external_toolchain = os.environ.get('RUSTY_V8_RUST_TOOLCHAIN_ROOT')
++if external_toolchain:
++    external_toolchain = os.path.abspath(external_toolchain)
++    rustc = os.path.join(external_toolchain, 'bin', 'rustc')
++    rust_source = os.path.join(
++        external_toolchain, 'lib', 'rustlib', 'src', 'rust', 'library'
++    )
++    if not os.path.isfile(rustc) or not os.path.isdir(rust_source):
++        raise RuntimeError(
++            f'RUSTY_V8_RUST_TOOLCHAIN_ROOT must contain bin/rustc and '
++            f'lib/rustlib/src/rust/library: '
++            f'{external_toolchain}'
++        )
++    os.makedirs(DIR, exist_ok=True)
++    for component in ('bin', 'lib'):
++        source = os.path.join(external_toolchain, component)
++        destination = os.path.join(DIR, component)
++        if os.path.lexists(destination):
++            if os.path.islink(destination):
++                if os.path.realpath(destination) == os.path.realpath(source):
++                    continue
++                os.unlink(destination)
++            else:
++                raise RuntimeError(
++                    f'external Rust toolchain destination already exists: {destination}'
++                )
++        os.symlink(source, destination, target_is_directory=True)
++    print(f'using external Rust toolchain: {external_toolchain}')
++    sys.exit()
+ 
+ host_os = platform.system().lower()
+ if host_os == "darwin":
