@@ -12,6 +12,7 @@ ensure_dirs
 TOOLCHAIN_ROOT=${TOOLCHAIN_ROOT:-$REPO_ROOT/toolchains}
 CODEX_BIN=${CODEX_BIN:-$(codex_binary_path)}
 CODE_MODE_HOST_BIN=${CODE_MODE_HOST_BIN:-$CARGO_TARGET_DIR_CUSTOM/$TARGET_TRIPLE/release/codex-code-mode-host}
+EXEC_SERVER_BIN=${EXEC_SERVER_BIN:-$CARGO_TARGET_DIR_CUSTOM/$TARGET_TRIPLE/release/codex-exec-server}
 RG_BIN=${RG_BIN:-$TOOLCHAIN_ROOT/ripgrep/bin/rg}
 BWRAP_BIN=${BWRAP_BIN:-$CARGO_TARGET_DIR_CUSTOM/$TARGET_TRIPLE/release/bwrap}
 STRIP_BIN=${STRIP_BIN:-$TOOLCHAIN_ROOT/bin/llvm-strip}
@@ -54,6 +55,9 @@ verify_static_elf() {
 
 verify_static_elf "$CODEX_BIN"
 verify_static_elf "$CODE_MODE_HOST_BIN"
+if [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+  verify_static_elf "$EXEC_SERVER_BIN"
+fi
 verify_static_elf "$RG_BIN"
 verify_static_elf "$BWRAP_BIN"
 
@@ -61,15 +65,21 @@ rm -rf "$RELEASE_DIR"
 mkdir -p "$RELEASE_DIR"
 
 version="$($CODEX_BIN --version | awk '{print $2}')"
+strip_release_binary() {
+  local libdir="${AOSC_ROOT:-$TOOLCHAIN_ROOT/aosc-root}/usr/lib"
+  LD_LIBRARY_PATH="$libdir:$libdir/llvm-21/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    "$STRIP_BIN" --strip-debug --strip-unneeded "$1"
+}
+
 raw_binary="$RELEASE_DIR/$TARGET_NAME"
 cp "$CODEX_BIN" "$raw_binary"
 chmod +x "$raw_binary"
-"$STRIP_BIN" --strip-debug --strip-unneeded "$raw_binary"
+strip_release_binary "$raw_binary"
 
 raw_host_binary="$RELEASE_DIR/$HOST_TARGET_NAME"
 cp "$CODE_MODE_HOST_BIN" "$raw_host_binary"
 chmod +x "$raw_host_binary"
-"$STRIP_BIN" --strip-debug --strip-unneeded "$raw_host_binary"
+strip_release_binary "$raw_host_binary"
 
 tar --owner=0 --group=0 --numeric-owner \
   -C "$RELEASE_DIR" -czf "$RELEASE_DIR/${TARGET_NAME}.tar.gz" "$TARGET_NAME"
@@ -79,6 +89,12 @@ tar --owner=0 --group=0 --numeric-owner \
 mkdir -p "$PACKAGE_DIR/bin" "$PACKAGE_DIR/codex-resources" "$PACKAGE_DIR/codex-path"
 cp "$raw_binary" "$PACKAGE_DIR/bin/codex"
 cp "$raw_host_binary" "$PACKAGE_DIR/bin/codex-code-mode-host"
+exec_metadata=""
+if [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+  install -m 755 "$EXEC_SERVER_BIN" "$PACKAGE_DIR/bin/codex-exec-server"
+  strip_release_binary "$PACKAGE_DIR/bin/codex-exec-server"
+  exec_metadata='  "execServer": "bin/codex-exec-server",'
+fi
 cp "$RG_BIN" "$PACKAGE_DIR/codex-path/rg"
 cp "$BWRAP_BIN" "$PACKAGE_DIR/codex-resources/bwrap"
 chmod +x \
@@ -93,6 +109,7 @@ cat > "$PACKAGE_DIR/codex-package.json" <<JSON
   "target": "$TARGET_TRIPLE",
   "variant": "codex",
   "entrypoint": "bin/codex",
+$exec_metadata
   "resourcesDir": "codex-resources",
   "pathDir": "codex-path"
 }

@@ -10,7 +10,7 @@ ensure_dirs
 codex_tarball="$CACHE_ROOT/${CODEX_TAG}.tar.gz"
 if [[ ! -f "$codex_tarball" ]]; then
   log "Downloading Codex source tarball: $CODEX_TARBALL_URL"
-  curl -L "$CODEX_TARBALL_URL" -o "$codex_tarball"
+  curl -fL --retry 4 "$CODEX_TARBALL_URL" -o "$codex_tarball"
 fi
 
 if [[ ! -d "$CODEX_SRC_DIR" ]]; then
@@ -20,12 +20,21 @@ if [[ ! -d "$CODEX_SRC_DIR" ]]; then
 fi
 
 if [[ ! -d "$RUSTY_V8_DIR/.git" ]] && \
-   ! grep -Fxq "$RUSTY_V8_VERSION" "$RUSTY_V8_DIR/.codex-source-ready" 2>/dev/null; then
-  log "Cloning rusty_v8 v${RUSTY_V8_VERSION}"
-  git clone --branch "v${RUSTY_V8_VERSION}" --depth 1 "$RUSTY_V8_GIT_URL" "$RUSTY_V8_DIR"
+   ! grep -Fxq "$RUSTY_V8_REVISION" "$RUSTY_V8_DIR/.codex-source-ready" 2>/dev/null; then
+  git init -q "$RUSTY_V8_DIR"
+  git -C "$RUSTY_V8_DIR" remote add origin "$RUSTY_V8_GIT_URL"
 fi
 
 if [[ -d "$RUSTY_V8_DIR/.git" ]]; then
+  if ! git -C "$RUSTY_V8_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
+    git -C "$RUSTY_V8_DIR" fetch --depth 1 origin "$RUSTY_V8_REVISION"
+    git -C "$RUSTY_V8_DIR" checkout --detach FETCH_HEAD
+  fi
+  if [[ "$CODEX_VERSION" == "0.179.0" &&
+        "$(git -C "$RUSTY_V8_DIR" rev-parse HEAD)" != "$RUSTY_V8_REVISION" ]]; then
+    echo "unexpected rusty_v8 checkout in $RUSTY_V8_DIR" >&2
+    exit 1
+  fi
   log "Initialising rusty_v8 submodules"
   cd "$RUSTY_V8_DIR"
   submodules=(
@@ -38,8 +47,7 @@ if [[ -d "$RUSTY_V8_DIR/.git" ]]; then
     third_party/llvm-libc/src
   )
   for sm in "${submodules[@]}"; do
-    if [[ ! -e "$sm/.codex-source-ready" ]] && \
-       [[ ! -f "$sm/.git" ]] && [[ ! -d "$sm/.git" ]]; then
+    if [[ ! -e "$sm/.codex-source-ready" ]]; then
       if ! git submodule update --init --depth 1 "$sm"; then
         log "Retrying full submodule fetch: $sm"
         git submodule update --init "$sm"
@@ -52,7 +60,7 @@ fi
 seccompiler_tarball="$CACHE_ROOT/seccompiler-${SECCOMPILER_VERSION}.tar.gz"
 if [[ ! -f "$seccompiler_tarball" ]]; then
   log "Downloading seccompiler ${SECCOMPILER_VERSION} crate"
-  curl -L "$SECCOMPILER_CRATE_URL" -o "$seccompiler_tarball"
+  curl -fL --retry 4 "$SECCOMPILER_CRATE_URL" -o "$seccompiler_tarball"
 fi
 
 if [[ ! -d "$SECCOMPILER_SRC_DIR" ]]; then
@@ -78,23 +86,37 @@ ensure_git_dependency() {
   fi
 
   if [[ ! -d "$path/.git" ]]; then
-    git clone --filter=blob:none --no-checkout "$url" "$path"
+    git init -q "$path"
+    git -C "$path" remote add origin "$url"
   fi
   if [[ -n "$(git -C "$path" status --porcelain)" ]]; then
     echo "refusing to replace modified dependency checkout: $path" >&2
     exit 1
   fi
-  if ! git -C "$path" checkout --detach "$revision"; then
+  if ! git -C "$path" cat-file -e "$revision^{commit}" 2>/dev/null; then
     git -C "$path" fetch --depth 1 origin "$revision"
-    git -C "$path" checkout --detach FETCH_HEAD
   fi
+  git -C "$path" checkout --detach "$revision"
   printf '%s\n' "$revision" > "$marker"
 }
 
-if [[ "$CODEX_VERSION" == "0.162.1" ]]; then
-  crossterm_revision=ed1cdab335221515706178d68495bba2aed1924f
+if [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+  crossterm_revision=dba8a0c326f197ff20ad2653cbecd736eb8374d0
+  tokio_revision=7a920470d62138955446b64220c7609e46ad770e
+  tungstenite_revision=e19950ef7828cb311e6d51a6bedcebf0192e055c
+  mxc_revision=c66201839d63cae2239db5e92f1f1d6076cf5181
+  rmcp_revision=3a03a8418e431cea9329c0956e4f680c99e6047b
+  ensure_git_dependency "$SQLX_SRC_DIR" https://github.com/transact-rs/sqlx \
+    10462fa4414c6c7f1ed1d39bb31678e3b726878c
 else
   crossterm_revision=45fecb9508105988f42fe6ff0441783ed3717f92
+  if [[ "$CODEX_VERSION" == "0.162.1" ]]; then
+    crossterm_revision=ed1cdab335221515706178d68495bba2aed1924f
+  fi
+  tokio_revision=0e5b2d73aa18dd9f0a50ee9ff199d5aef7594186
+  tungstenite_revision=4fffad30fe373adbdcffab9545e9e9bf4f2fc19f
+  mxc_revision=6cd3d58f05d3447e67109cfb75e042803b843ca4
+  rmcp_revision=3e636cab26c013eca5131103c03d20237f12c4df
 fi
 ensure_git_dependency "$CROSSTERM_SRC_DIR" \
   https://github.com/openai-oss-forks/crossterm \
@@ -107,18 +129,18 @@ ensure_git_dependency "$RULES_RUST_SRC_DIR" \
   b56cbaa8465e74127f1ea216f813cd377295ad81
 ensure_git_dependency "$TOKIO_TUNGSTENITE_SRC_DIR" \
   https://github.com/openai-oss-forks/tokio-tungstenite \
-  0e5b2d73aa18dd9f0a50ee9ff199d5aef7594186
+  "$tokio_revision"
 ensure_git_dependency "$TUNGSTENITE_SRC_DIR" \
   https://github.com/openai-oss-forks/tungstenite-rs \
-  4fffad30fe373adbdcffab9545e9e9bf4f2fc19f
+  "$tungstenite_revision"
 
-if [[ "$CODEX_VERSION" == "0.162.1" ]]; then
+if [[ "$CODEX_VERSION" == "0.162.1" || "$CODEX_VERSION" == "0.179.0" ]]; then
   ensure_git_dependency "$MXC_SRC_DIR" https://github.com/microsoft/mxc \
-    6cd3d58f05d3447e67109cfb75e042803b843ca4
+    "$mxc_revision"
   ensure_git_dependency "$H3_SRC_DIR" https://github.com/hyperium/h3 \
     e07e69412876f7e26f026bd75a48b2704d8c8283
   ensure_git_dependency "$RMCP_SRC_DIR" https://github.com/modelcontextprotocol/rust-sdk \
-    3e636cab26c013eca5131103c03d20237f12c4df
+    "$rmcp_revision"
 fi
 
 log "Sources ready"

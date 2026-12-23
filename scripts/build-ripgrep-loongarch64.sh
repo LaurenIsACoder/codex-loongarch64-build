@@ -3,7 +3,7 @@ set -euo pipefail
 
 source "$(dirname "$0")/common.sh"
 
-RIPGREP_VERSION=${RIPGREP_VERSION:-15.2.0}
+RIPGREP_VERSION=${RIPGREP_VERSION:-16.0.0}
 TOOLCHAIN_ROOT=${TOOLCHAIN_ROOT:-$REPO_ROOT/toolchains}
 LOCAL_BIN=${LOCAL_BIN:-$TOOLCHAIN_ROOT/bin}
 AOSC_ROOT=${AOSC_ROOT:-$TOOLCHAIN_ROOT/aosc-root}
@@ -15,12 +15,12 @@ RIPGREP_TARGET_DIR=${RIPGREP_TARGET_DIR:-$BUILD_ROOT/target-ripgrep-$RIPGREP_VER
 
 export RUSTUP_HOME CARGO_HOME MUSL_SYSROOT TARGET_TRIPLE LOCAL_BIN
 export PATH="$CARGO_HOME/bin:$LOCAL_BIN:$PATH"
-export LD_LIBRARY_PATH="$AOSC_ROOT/usr/lib:$AOSC_ROOT/usr/lib/llvm-20/lib:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$AOSC_ROOT/usr/lib:$AOSC_ROOT/usr/lib/llvm-21/lib:${LD_LIBRARY_PATH:-}"
 export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-$STABLE_TOOLCHAIN}
 export CARGO_TARGET_DIR="$RIPGREP_TARGET_DIR"
 # The registry cache lives below this Git repository. Prevent ripgrep's build
 # script from mistaking the build repository commit for ripgrep's own revision.
-export GIT_CEILING_DIRECTORIES="$TOOLCHAIN_ROOT"
+export GIT_CEILING_DIRECTORIES="$TOOLCHAIN_ROOT:$CARGO_HOME"
 
 require_cmd cargo
 require_cmd gcc
@@ -49,7 +49,8 @@ export "${cargo_target_prefix}_RUSTFLAGS=-C code-model=medium -C target-feature=
 export JEMALLOC_SYS_WITH_LG_PAGE=${JEMALLOC_SYS_WITH_LG_PAGE:-14}
 
 log "Building ripgrep ${RIPGREP_VERSION} for ${TARGET_TRIPLE}"
-cargo install ripgrep \
+# jemalloc's configure probes link C executables outside Cargo's Rust flags.
+LDFLAGS="${LDFLAGS:+$LDFLAGS }-static -fuse-ld=lld" cargo install ripgrep \
   --version "$RIPGREP_VERSION" \
   --locked \
   --target "$TARGET_TRIPLE" \

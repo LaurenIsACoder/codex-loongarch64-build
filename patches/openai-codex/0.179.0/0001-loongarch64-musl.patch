@@ -1,0 +1,82 @@
+--- a/codex-rs/app-server-daemon/src/prepare_install.rs
++++ b/codex-rs/app-server-daemon/src/prepare_install.rs
+@@ -618,6 +618,9 @@
+         ("macos", "x86_64") => Ok("x86_64-apple-darwin"),
+         ("linux", "aarch64") if cfg!(target_env = "gnu") => Ok("aarch64-unknown-linux-gnu"),
+         ("linux", "aarch64") => Ok("aarch64-unknown-linux-musl"),
++        ("linux", "loongarch64") if cfg!(target_env = "musl") => {
++            Ok("loongarch64-unknown-linux-musl")
++        }
+         ("linux", "x86_64") if cfg!(target_env = "gnu") => Ok("x86_64-unknown-linux-gnu"),
+         ("linux", "x86_64") => Ok("x86_64-unknown-linux-musl"),
+         ("windows", "aarch64") => Ok("aarch64-pc-windows-msvc"),
+--- a/codex-rs/code-mode-protocol/build.rs
++++ b/codex-rs/code-mode-protocol/build.rs
+@@ -3,9 +3,14 @@
+ fn main() -> Result<(), Box<dyn std::error::Error>> {
+     println!("cargo:rustc-check-cfg=cfg(codex_bazel)");
+     println!("cargo:rerun-if-changed=src/grpc");
++    println!("cargo:rerun-if-env-changed=PROTOC");
+ 
+     let mut config = tonic_prost_build::Config::new();
+-    config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
++    let protoc = match std::env::var_os("PROTOC") {
++        Some(path) => PathBuf::from(path),
++        None => protoc_bin_vendored::protoc_bin_path()?,
++    };
++    config.protoc_executable(protoc);
+     let proto_files = glob::glob("src/grpc/*.proto")?.collect::<Result<Vec<_>, _>>()?;
+ 
+     tonic_prost_build::configure()
+--- a/codex-rs/linux-sandbox/src/daemon_mounts.rs
++++ b/codex-rs/linux-sandbox/src/daemon_mounts.rs
+@@ -75,7 +75,9 @@
+ impl MountInputs {
+     fn read(file: &fs::File, path: PathBuf, masked_root: Option<&Path>) -> io::Result<Self> {
+         let device = file.metadata()?.dev();
+-        let filesystem = if fstatfs(file).is_ok_and(|stat| stat.f_type == libc::BTRFS_SUPER_MAGIC) {
++        let filesystem = if fstatfs(file)
++            .is_ok_and(|stat| stat.f_type == libc::BTRFS_SUPER_MAGIC as rustix::fs::FsWord)
++        {
+             SocketFilesystem::Btrfs
+         } else {
+             SocketFilesystem::Other
+--- a/codex-rs/linux-sandbox/src/helper_mounts.rs
++++ b/codex-rs/linux-sandbox/src/helper_mounts.rs
+@@ -283,11 +283,13 @@
+                     permissions,
+                     read_only: required,
+                 } => {
+-                    fstatfs(&fd)?.f_type == libc::TMPFS_MAGIC
++                    fstatfs(&fd)?.f_type == libc::TMPFS_MAGIC as rustix::fs::FsWord
+                         && permissions.is_none_or(|mode| stat.stx_mode & 0o777 == mode)
+                         && (!required || read_only()?)
+                 }
+-                ExpectedMount::Proc => fstatfs(&fd)?.f_type == libc::PROC_SUPER_MAGIC,
++                ExpectedMount::Proc => {
++                    fstatfs(&fd)?.f_type == libc::PROC_SUPER_MAGIC as rustix::fs::FsWord
++                }
+             };
+             if !matches {
+                 return Err(io::Error::other("unexpected filesystem helper mount"));
+@@ -303,7 +305,8 @@
+             let stat = statx(
+                 rustix::fs::CWD,
+                 path,
+-                AtFlags::STATX_DONT_SYNC,
++                // The rustix libc backend only names this Linux flag on GNU.
++                AtFlags::from_bits_retain(libc::AT_STATX_DONT_SYNC as u32),
+                 StatxFlags::MNT_ID,
+             )?;
+             if mount_id(&stat)? != *expected {
+--- a/codex-rs/linux-sandbox/src/seccomp.rs
++++ b/codex-rs/linux-sandbox/src/seccomp.rs
+@@ -275,6 +275,8 @@
+             TargetArch::x86_64
+         } else if cfg!(target_arch = "aarch64") {
+             TargetArch::aarch64
++        } else if cfg!(target_arch = "loongarch64") {
++            TargetArch::loongarch64
+         } else {
+             unimplemented!("unsupported architecture for seccomp filter");
+         },

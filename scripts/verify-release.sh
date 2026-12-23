@@ -23,6 +23,9 @@ required_entries=(
   codex-resources/bwrap
   codex-package.json
 )
+if [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+  required_entries+=(bin/codex-exec-server)
+fi
 for entry in "${required_entries[@]}"; do
   grep -Fxq "$entry" <<<"$listing" || {
     echo "package archive is missing $entry" >&2
@@ -64,7 +67,7 @@ verify_static_elf "$verify_root/bin/codex-code-mode-host"
 verify_static_elf "$verify_root/codex-path/rg"
 verify_static_elf "$verify_root/codex-resources/bwrap"
 
-python3 - "$verify_root/codex-package.json" "$TARGET_TRIPLE" <<'PY'
+python3 - "$verify_root/codex-package.json" "$TARGET_TRIPLE" "$CODEX_VERSION" <<'PY'
 import json
 import sys
 
@@ -79,6 +82,9 @@ expected = {
     "resourcesDir": "codex-resources",
     "pathDir": "codex-path",
 }
+if sys.argv[3] == "0.179.0":
+    expected["execServer"] = "bin/codex-exec-server"
+    expected["version"] = sys.argv[3]
 for key, value in expected.items():
     if package.get(key) != value:
         raise SystemExit(f"unexpected codex-package.json {key}: {package.get(key)!r}")
@@ -90,7 +96,15 @@ PY
 "$verify_root/bin/codex-code-mode-host" --help >/dev/null
 "$verify_root/codex-path/rg" --version >/dev/null
 "$verify_root/codex-resources/bwrap" --version >/dev/null
-python3 "$REPO_ROOT/scripts/smoke-code-mode-host.py" \
-  "$verify_root/bin/codex-code-mode-host"
+if [[ "$CODEX_VERSION" == "0.179.0" ]]; then
+  verify_static_elf "$verify_root/bin/codex-exec-server"
+  "$verify_root/bin/codex-exec-server" --version
+  python3 "$REPO_ROOT/scripts/smoke-code-mode-grpc.py" \
+    "$verify_root/bin/codex-code-mode-host" \
+    "$CODEX_SRC_DIR/codex-rs/code-mode-protocol/src/grpc/codex.code_mode.v1.proto"
+else
+  python3 "$REPO_ROOT/scripts/smoke-code-mode-host.py" \
+    "$verify_root/bin/codex-code-mode-host"
+fi
 
 log "Release package verification passed: $archive"

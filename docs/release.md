@@ -32,6 +32,7 @@ Canonical package contents:
 
 - `bin/codex`
 - `bin/codex-code-mode-host`
+- `bin/codex-exec-server`
 - `codex-path/rg`
 - `codex-resources/bwrap`
 - `codex-package.json`
@@ -51,8 +52,8 @@ upstream tag name.
 
 Recommended patterns:
 
-- `v0.162.1-loongarch64-musl.1`
-- `v0.162.1-loong64-musl.1`
+- `v0.179.0-loongarch64-musl.1`
+- `v0.179.0-loong64-musl.1`
 
 ## Upload order
 

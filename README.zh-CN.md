@@ -14,17 +14,20 @@ LoongArch64 版本 Codex CLI 的**构建方法**和**分发方法**都沉淀下�
 
 ## 当前目标版本
 
-- 上游 release：`rust-v0.162.1`
-- CLI 版本：`codex-cli 0.162.1`
+- 上游 release：`rust-v0.179.0`
+- CLI 版本：`codex-cli 0.179.0`
 - 目标架构：`loongarch64-unknown-linux-musl`
-- V8 crate：`150.4.0`
+- V8 crate：`152.2.0`
 - 代码模型：`medium`（`-C code-model=medium`）
 - 最终链接策略：本地 `clang + lld`，静态 musl
 
 Codex 主程序本身不直接链接 V8，但标准 package 必须附带
-`codex-code-mode-host`，而这个 Code Mode 伴随程序依赖 `rusty_v8 150.4.0`。
+`codex-code-mode-host`，而这个 Code Mode 伴随程序依赖 `rusty_v8 152.2.0`。
 构建脚本会把主程序和 host 作为一组编译；打包时也会验证两者，避免出现
 普通 CLI 能启动、启用 Code Mode 才发现少了零件的情况。
+
+完整包还包含独立的命令执行程序 `bin/codex-exec-server`。
+打包检查需要 Python 3 的 `grpcio` 和 `protobuf`，以及构建时使用的 `protoc`。
 
 ## 仓库结构
 
@@ -78,7 +81,7 @@ curl -fsSL https://raw.githubusercontent.com/LaurenIsACoder/codex-loongarch64-bu
 1. 裸二进制发行物
 2. 更接近官方形式的 package 发行物
 
-面向 `0.162.1` 的目标资产：
+面向 `0.179.0` 的目标资产：
 
 - `codex-loongarch64-unknown-linux-musl`
 - `codex-loongarch64-unknown-linux-musl.tar.gz`
@@ -93,7 +96,7 @@ curl -fsSL https://raw.githubusercontent.com/LaurenIsACoder/codex-loongarch64-bu
 其中：
 - 裸二进制资产的命名风格尽量贴近官方 release
 - package 资产使用标准目录布局：`bin/`、`codex-resources/`、`codex-path/`、`codex-package.json`
-- `bin/` 同时包含 `codex` 与 `codex-code-mode-host`
+- `bin/` 包含 `codex`、`codex-code-mode-host` 和 `codex-exec-server`
 
 ## 为什么需要这个仓库
 
@@ -109,10 +112,10 @@ curl -fsSL https://raw.githubusercontent.com/LaurenIsACoder/codex-loongarch64-bu
 
 ## 当前状态
 
-- `0.162.1` 的 Codex 和 Code Mode host 已完成原生 LoongArch64 静态 musl 构建。
-- 内置 ripgrep 已更新为上游 package 使用的 15.2.0，并保留 16 KiB 页大小配置。
+- `0.179.0` 的 Codex 和 Code Mode host 已完成原生 LoongArch64 静态 musl 构建。
+- 内置 ripgrep 已更新为上游 package 使用的 16.0.0，并保留 16 KiB 页大小配置。
 - 打包脚本会拒绝任何含 ELF interpreter 或动态 `NEEDED` 依赖的二进制，
-  并在临时解包后执行 Code Mode IPC 与 JavaScript 冒烟测试。
+  并在临时解包后执行 Code Mode gRPC 与 JavaScript 冒烟测试。
 - 版本与目标信息见 [VERSION.txt](./VERSION.txt)
 - 构建方法见 [docs/build.zh-CN.md](./docs/build.zh-CN.md)
 - 发行方法见 [docs/release.zh-CN.md](./docs/release.zh-CN.md)
